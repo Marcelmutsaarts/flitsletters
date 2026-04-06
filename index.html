@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Letterflitser – Groep 3/4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; width: 100%; }
+    body { font-family: 'Nunito', sans-serif; -webkit-font-smoothing: antialiased; }
+
+    @keyframes flashPulse {
+      0% { transform: scale(0.5); opacity: 0; }
+      60% { transform: scale(1.15); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-20px); }
+      60% { transform: translateY(-10px); }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-10px); }
+      40% { transform: translateX(10px); }
+      60% { transform: translateX(-6px); }
+      80% { transform: translateX(6px); }
+    }
+    @keyframes float {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-20px) rotate(3deg); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    const LETTER_SETS = {
+      kern1: { label: "Kern 1–3", letters: "mrsaeinotdl".split("") },
+      kern2: { label: "Kern 4–6", letters: "pvkzjhgbuw".split("") },
+      kern3: { label: "Kern 7+", letters: "fcxqy".split("") },
+      alle: { label: "Alle letters", letters: "abcdefghijklmnopqrstuvwxyz".split("") },
+    };
+
+    const SPEEDS = [
+      { label: "Rustig", ms: 2000, emoji: "🐢" },
+      { label: "Normaal", ms: 1200, emoji: "🐇" },
+      { label: "Snel", ms: 700, emoji: "🚀" },
+      { label: "Bliksem", ms: 400, emoji: "⚡" },
+    ];
+
+    const MODES = [
+      { id: "lower", label: "kleine letters", transform: (l) => l },
+      { id: "upper", label: "HOOFDLETTERS", transform: (l) => l.toUpperCase() },
+      { id: "mixed", label: "Gemengd", transform: (l) => Math.random() > 0.5 ? l : l.toUpperCase() },
+    ];
+
+    const ENCOURAGEMENTS = [
+      "Super! 🌟", "Goed zo! 💪", "Knap! ⭐", "Top! 🎯", "Wow! 🎉",
+      "Fantastisch! 🏆", "Geweldig! 🌈", "Yes! ✨", "Helemaal goed! 🎊",
+    ];
+
+    const STREAK_MESSAGES = {
+      3: "3 op een rij! 🔥",
+      5: "5 op een rij! Je bent een ster! ⭐",
+      10: "10 op een rij! Ongelooflijk! 🏆",
+      15: "15 op een rij! Letterenkampioen! 👑",
+    };
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function pickRandom(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function generateOptions(correct, allLetters, mode) {
+      const transform = mode.transform;
+      const similar = {
+        b: ["d", "p", "q"], d: ["b", "p", "q"], p: ["b", "d", "q"], q: ["b", "d", "p"],
+        m: ["n", "w", "u"], n: ["m", "u", "h"], u: ["n", "v", "w"], w: ["m", "v", "u"],
+        i: ["l", "j", "t"], l: ["i", "t", "j"], j: ["i", "l", "g"], t: ["l", "i", "f"],
+        a: ["e", "o", "u"], e: ["a", "o", "i"], o: ["a", "e", "c"],
+        s: ["z", "c", "x"], z: ["s", "x", "c"], c: ["s", "o", "e"],
+        f: ["t", "v", "r"], v: ["w", "u", "f"], r: ["n", "f", "t"],
+        g: ["q", "j", "y"], h: ["n", "b", "k"], k: ["h", "x", "c"],
+        x: ["k", "z", "s"], y: ["g", "j", "v"],
+      };
+
+      let distractors = [];
+      const sims = similar[correct] || [];
+      for (const s of sims) {
+        if (allLetters.includes(s) && s !== correct) distractors.push(s);
+        if (distractors.length >= 3) break;
+      }
+      const remaining = allLetters.filter(l => l !== correct && !distractors.includes(l));
+      const shuffledRemaining = shuffle(remaining);
+      while (distractors.length < 3 && shuffledRemaining.length > 0) {
+        distractors.push(shuffledRemaining.pop());
+      }
+
+      const options = shuffle([correct, ...distractors.slice(0, 3)]);
+      return options.map(l => ({ letter: l, display: transform(l) }));
+    }
+
+    function LetterFlitser() {
+      const [phase, setPhase] = useState("setup");
+      const [letterSet, setLetterSet] = useState("kern1");
+      const [speed, setSpeed] = useState(1);
+      const [mode, setMode] = useState(0);
+      const [round, setRound] = useState(0);
+      const totalRounds = 15;
+      const [currentLetter, setCurrentLetter] = useState("");
+      const [displayLetter, setDisplayLetter] = useState("");
+      const [options, setOptions] = useState([]);
+      const [score, setScore] = useState(0);
+      const [streak, setStreak] = useState(0);
+      const [bestStreak, setBestStreak] = useState(0);
+      const [feedback, setFeedback] = useState("");
+      const [feedbackType, setFeedbackType] = useState("correct");
+      const [history, setHistory] = useState([]);
+      const [showFlash, setShowFlash] = useState(false);
+      const [countdown, setCountdown] = useState(0);
+      const timerRef = useRef(null);
+
+      const startGame = useCallback(() => {
+        setScore(0);
+        setStreak(0);
+        setBestStreak(0);
+        setRound(0);
+        setHistory([]);
+        setCountdown(3);
+        setPhase("countdown");
+      }, []);
+
+      useEffect(() => {
+        if (phase !== "countdown") return;
+        if (countdown === 0) { nextRound(0); return; }
+        const t = setTimeout(() => setCountdown(c => c - 1), 800);
+        return () => clearTimeout(t);
+      }, [phase, countdown]);
+
+      const nextRound = useCallback((currentRound) => {
+        if (currentRound >= totalRounds) { setPhase("results"); return; }
+        const letters = LETTER_SETS[letterSet].letters;
+        const letter = pickRandom(letters);
+        const modeObj = MODES[mode];
+        const display = modeObj.transform(letter);
+        const opts = generateOptions(letter, letters, modeObj);
+
+        setCurrentLetter(letter);
+        setDisplayLetter(display);
+        setOptions(opts);
+        setRound(currentRound);
+        setShowFlash(true);
+        setPhase("flash");
+
+        timerRef.current = setTimeout(() => {
+          setShowFlash(false);
+          setPhase("answer");
+        }, SPEEDS[speed].ms);
+      }, [letterSet, speed, mode, totalRounds]);
+
+      const handleAnswer = useCallback((chosen) => {
+        const correct = chosen === currentLetter;
+        const newStreak = correct ? streak + 1 : 0;
+        const newScore = correct ? score + 1 : score;
+        const newBest = Math.max(bestStreak, newStreak);
+
+        setScore(newScore);
+        setStreak(newStreak);
+        setBestStreak(newBest);
+        setFeedbackType(correct ? "correct" : "wrong");
+
+        if (correct) {
+          const streakMsg = STREAK_MESSAGES[newStreak];
+          setFeedback(streakMsg || pickRandom(ENCOURAGEMENTS));
+        } else {
+          setFeedback("Het was: " + displayLetter);
+        }
+
+        setHistory(h => [...h, { letter: displayLetter, chosen: MODES[mode].transform(chosen), correct }]);
+        setPhase("feedback");
+
+        setTimeout(() => { nextRound(round + 1); }, correct ? 1200 : 2000);
+      }, [currentLetter, displayLetter, streak, score, bestStreak, round, mode, nextRound]);
+
+      useEffect(() => {
+        if (phase !== "answer") return;
+        const handler = (e) => {
+          const key = e.key.toLowerCase();
+          const match = options.find(o => o.letter === key);
+          if (match) handleAnswer(match.letter);
+        };
+        window.addEventListener("keydown", handler);
+        return () => window.removeEventListener("keydown", handler);
+      }, [phase, options, handleAnswer]);
+
+      useEffect(() => {
+        return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+      }, []);
+
+      const percentage = totalRounds > 0 ? Math.round((score / Math.max(round, 1)) * 100) : 0;
+
+      return (
+        <div style={S.container}>
+          <div style={S.bgCircle1} />
+          <div style={S.bgCircle2} />
+          <div style={S.bgCircle3} />
+
+          {phase === "setup" && (
+            <div style={S.card}>
+              <h1 style={S.title}>Letterflitser</h1>
+              <p style={S.subtitle}>Hoe snel herken jij de letters?</p>
+
+              <div style={S.settingGroup}>
+                <label style={S.label}>Welke letters?</label>
+                <div style={S.btnRow}>
+                  {Object.entries(LETTER_SETS).map(([key, val]) => (
+                    <button key={key} onClick={() => setLetterSet(key)}
+                      style={{...S.optionBtn, ...(letterSet === key ? S.optionBtnActive : {})}}>
+                      {val.label}
+                    </button>
+                  ))}
+                </div>
+                <p style={S.hint}>{LETTER_SETS[letterSet].letters.join("  ")}</p>
+              </div>
+
+              <div style={S.settingGroup}>
+                <label style={S.label}>Hoe snel?</label>
+                <div style={S.btnRow}>
+                  {SPEEDS.map((s, i) => (
+                    <button key={i} onClick={() => setSpeed(i)}
+                      style={{...S.optionBtn, ...(speed === i ? S.optionBtnActive : {})}}>
+                      {s.emoji} {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={S.settingGroup}>
+                <label style={S.label}>Welke vorm?</label>
+                <div style={S.btnRow}>
+                  {MODES.map((m, i) => (
+                    <button key={i} onClick={() => setMode(i)}
+                      style={{...S.optionBtn, ...(mode === i ? S.optionBtnActive : {})}}>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button onClick={startGame} style={S.startBtn}>Start! 🚀</button>
+            </div>
+          )}
+
+          {phase === "countdown" && (
+            <div style={S.flashArea}>
+              <div style={S.countdownNum}>{countdown || "Go!"}</div>
+            </div>
+          )}
+
+          {phase === "flash" && (
+            <div style={S.flashArea}>
+              <div style={S.progressBar}>
+                <div style={{...S.progressFill, width: ((round) / totalRounds * 100) + "%"}} />
+              </div>
+              <div style={S.scoreRow}>
+                <span style={S.scoreText}>⭐ {score}/{round}</span>
+                {streak >= 2 && <span style={S.streakBadge}>🔥 {streak}</span>}
+              </div>
+              <div style={{...S.flashLetter, animation: "flashPulse 0.3s ease-out"}}>{displayLetter}</div>
+              <p style={S.flashHint}>Kijk goed!</p>
+            </div>
+          )}
+
+          {phase === "answer" && (
+            <div style={S.flashArea}>
+              <div style={S.progressBar}>
+                <div style={{...S.progressFill, width: ((round) / totalRounds * 100) + "%"}} />
+              </div>
+              <div style={S.scoreRow}>
+                <span style={S.scoreText}>⭐ {score}/{round}</span>
+                {streak >= 2 && <span style={S.streakBadge}>🔥 {streak}</span>}
+              </div>
+              <p style={S.questionText}>Welke letter was het?</p>
+              <div style={S.answerGrid}>
+                {options.map((opt, i) => (
+                  <button key={i} onClick={() => handleAnswer(opt.letter)} style={S.answerBtn}
+                    onMouseEnter={(e) => { e.target.style.transform = "scale(1.08)"; e.target.style.boxShadow = "0 8px 24px rgba(0,0,0,0.15)"; }}
+                    onMouseLeave={(e) => { e.target.style.transform = "scale(1)"; e.target.style.boxShadow = "0 4px 12px rgba(0,0,0,0.08)"; }}>
+                    {opt.display}
+                  </button>
+                ))}
+              </div>
+              <p style={S.tipText}>💡 Je kunt ook op je toetsenbord tikken!</p>
+            </div>
+          )}
+
+          {phase === "feedback" && (
+            <div style={S.flashArea}>
+              <div style={S.progressBar}>
+                <div style={{...S.progressFill, width: ((round + 1) / totalRounds * 100) + "%"}} />
+              </div>
+              <div style={{
+                ...S.feedbackBox,
+                backgroundColor: feedbackType === "correct" ? "#e8f5e9" : "#fce4ec",
+                borderColor: feedbackType === "correct" ? "#66bb6a" : "#ef5350",
+              }}>
+                <div style={{
+                  ...S.feedbackEmoji,
+                  animation: feedbackType === "correct" ? "bounce 0.5s ease" : "shake 0.4s ease",
+                }}>
+                  {feedbackType === "correct" ? "✅" : "❌"}
+                </div>
+                <p style={{
+                  ...S.feedbackText,
+                  color: feedbackType === "correct" ? "#2e7d32" : "#c62828",
+                }}>
+                  {feedback}
+                </p>
+                {feedbackType === "wrong" && (
+                  <div style={S.correctShow}>
+                    <span style={S.correctLetter}>{displayLetter}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {phase === "results" && (
+            <div style={S.card}>
+              <h2 style={S.resultsTitle}>
+                {percentage >= 80 ? "🏆 Fantastisch!" : percentage >= 60 ? "👏 Goed gedaan!" : "💪 Blijf oefenen!"}
+              </h2>
+              <div style={S.statGrid}>
+                <div style={S.statBox}>
+                  <div style={S.statNum}>{score}/{totalRounds}</div>
+                  <div style={S.statLabel}>goed</div>
+                </div>
+                <div style={S.statBox}>
+                  <div style={S.statNum}>{percentage}%</div>
+                  <div style={S.statLabel}>score</div>
+                </div>
+                <div style={S.statBox}>
+                  <div style={S.statNum}>{bestStreak}</div>
+                  <div style={S.statLabel}>langste reeks</div>
+                </div>
+              </div>
+
+              {history.some(h => !h.correct) && (
+                <div style={S.reviewSection}>
+                  <h3 style={S.reviewTitle}>Deze letters extra oefenen:</h3>
+                  <div style={S.reviewLetters}>
+                    {history.filter(h => !h.correct).map((h, i) => (
+                      <span key={i} style={S.reviewLetter}>{h.letter}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={S.resultBtns}>
+                <button onClick={startGame} style={{...S.startBtn, flex: 1}}>Nog een keer! 🔄</button>
+                <button onClick={() => setPhase("setup")} style={S.settingsBtn}>Instellingen ⚙️</button>
+              </div>
+
+              <div style={S.historyGrid}>
+                {history.map((h, i) => (
+                  <div key={i} style={{
+                    ...S.historyItem,
+                    backgroundColor: h.correct ? "#e8f5e9" : "#fce4ec",
+                    borderColor: h.correct ? "#a5d6a7" : "#ef9a9a",
+                  }}>
+                    <span style={S.historyLetter}>{h.letter}</span>
+                    <span style={S.historyIcon}>{h.correct ? "✅" : "❌"}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const S = {
+      container: { minHeight: "100vh", background: "linear-gradient(140deg, #fff3e0 0%, #fff8e1 30%, #e8f5e9 60%, #e3f2fd 100%)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Nunito', sans-serif", padding: "16px", position: "relative", overflow: "hidden" },
+      bgCircle1: { position: "absolute", top: "-80px", right: "-80px", width: "300px", height: "300px", borderRadius: "50%", background: "rgba(255,183,77,0.15)", animation: "float 8s ease-in-out infinite" },
+      bgCircle2: { position: "absolute", bottom: "-60px", left: "-60px", width: "250px", height: "250px", borderRadius: "50%", background: "rgba(129,199,132,0.12)", animation: "float 10s ease-in-out infinite 2s" },
+      bgCircle3: { position: "absolute", top: "40%", left: "60%", width: "180px", height: "180px", borderRadius: "50%", background: "rgba(100,181,246,0.1)", animation: "float 7s ease-in-out infinite 4s" },
+      card: { background: "rgba(255,255,255,0.92)", backdropFilter: "blur(12px)", borderRadius: "28px", padding: "36px 32px", maxWidth: "520px", width: "100%", boxShadow: "0 12px 48px rgba(0,0,0,0.08), 0 2px 8px rgba(0,0,0,0.04)", position: "relative", zIndex: 1, animation: "fadeIn 0.5s ease-out" },
+      title: { fontFamily: "'Fredoka', sans-serif", fontSize: "2.4rem", fontWeight: 700, textAlign: "center", margin: "0 0 4px", background: "linear-gradient(135deg, #ff8a65, #ff7043, #ef5350)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: "-0.5px" },
+      subtitle: { textAlign: "center", color: "#78909c", fontSize: "1.05rem", margin: "0 0 28px", fontWeight: 600 },
+      settingGroup: { marginBottom: "20px" },
+      label: { display: "block", fontWeight: 700, fontSize: "0.95rem", color: "#37474f", marginBottom: "8px" },
+      btnRow: { display: "flex", gap: "8px", flexWrap: "wrap" },
+      optionBtn: { padding: "8px 14px", borderRadius: "14px", border: "2px solid #e0e0e0", background: "#fafafa", fontFamily: "'Nunito', sans-serif", fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", transition: "all 0.2s ease", color: "#546e7a" },
+      optionBtnActive: { border: "2px solid #ff7043", background: "#fff3e0", color: "#e64a19", boxShadow: "0 2px 8px rgba(255,112,67,0.2)" },
+      hint: { fontSize: "0.82rem", color: "#90a4ae", marginTop: "6px", letterSpacing: "2px", fontWeight: 600, fontFamily: "'Fredoka', sans-serif" },
+      startBtn: { width: "100%", padding: "16px", borderRadius: "18px", border: "none", background: "linear-gradient(135deg, #ff8a65, #ff7043)", color: "white", fontFamily: "'Fredoka', sans-serif", fontSize: "1.3rem", fontWeight: 700, cursor: "pointer", marginTop: "12px", boxShadow: "0 6px 20px rgba(255,112,67,0.3)", transition: "all 0.2s ease", letterSpacing: "0.5px" },
+      flashArea: { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "70vh", position: "relative", zIndex: 1, width: "100%", maxWidth: "520px" },
+      countdownNum: { fontFamily: "'Fredoka', sans-serif", fontSize: "6rem", fontWeight: 700, color: "#ff7043", animation: "flashPulse 0.6s ease-out" },
+      progressBar: { width: "100%", maxWidth: "400px", height: "10px", background: "rgba(255,255,255,0.6)", borderRadius: "10px", overflow: "hidden", marginBottom: "12px", boxShadow: "inset 0 1px 3px rgba(0,0,0,0.06)" },
+      progressFill: { height: "100%", background: "linear-gradient(90deg, #ff8a65, #ff7043, #ef5350)", borderRadius: "10px", transition: "width 0.4s ease" },
+      scoreRow: { display: "flex", gap: "12px", alignItems: "center", marginBottom: "24px" },
+      scoreText: { fontFamily: "'Fredoka', sans-serif", fontSize: "1.1rem", color: "#546e7a", fontWeight: 600 },
+      streakBadge: { background: "linear-gradient(135deg, #ffb74d, #ff9800)", color: "white", padding: "4px 14px", borderRadius: "20px", fontFamily: "'Fredoka', sans-serif", fontSize: "0.95rem", fontWeight: 700, boxShadow: "0 2px 8px rgba(255,152,0,0.3)" },
+      flashLetter: { fontFamily: "'Fredoka', sans-serif", fontSize: "12rem", fontWeight: 700, color: "#37474f", lineHeight: 1, textShadow: "0 4px 20px rgba(0,0,0,0.08)", userSelect: "none" },
+      flashHint: { fontFamily: "'Nunito', sans-serif", fontSize: "1.1rem", color: "#90a4ae", fontWeight: 600, marginTop: "16px" },
+      questionText: { fontFamily: "'Fredoka', sans-serif", fontSize: "1.6rem", fontWeight: 600, color: "#37474f", marginBottom: "24px", animation: "fadeIn 0.3s ease-out" },
+      answerGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", width: "100%", maxWidth: "360px", animation: "fadeIn 0.3s ease-out" },
+      answerBtn: { padding: "24px", borderRadius: "22px", border: "3px solid #e0e0e0", background: "rgba(255,255,255,0.9)", fontFamily: "'Fredoka', sans-serif", fontSize: "3rem", fontWeight: 700, cursor: "pointer", transition: "all 0.15s ease", color: "#37474f", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", backdropFilter: "blur(4px)" },
+      tipText: { fontSize: "0.82rem", color: "#b0bec5", marginTop: "20px", fontWeight: 600 },
+      feedbackBox: { padding: "36px 40px", borderRadius: "28px", border: "3px solid", textAlign: "center", animation: "fadeIn 0.3s ease-out", minWidth: "280px" },
+      feedbackEmoji: { fontSize: "3.5rem", marginBottom: "8px" },
+      feedbackText: { fontFamily: "'Fredoka', sans-serif", fontSize: "1.5rem", fontWeight: 700, margin: 0 },
+      correctShow: { marginTop: "12px" },
+      correctLetter: { fontFamily: "'Fredoka', sans-serif", fontSize: "4rem", fontWeight: 700, color: "#c62828" },
+      resultsTitle: { fontFamily: "'Fredoka', sans-serif", fontSize: "2rem", fontWeight: 700, textAlign: "center", margin: "0 0 24px", color: "#37474f" },
+      statGrid: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px", marginBottom: "24px" },
+      statBox: { background: "linear-gradient(135deg, #fff3e0, #fff8e1)", borderRadius: "18px", padding: "16px 8px", textAlign: "center" },
+      statNum: { fontFamily: "'Fredoka', sans-serif", fontSize: "1.8rem", fontWeight: 700, color: "#e65100" },
+      statLabel: { fontSize: "0.82rem", color: "#90a4ae", fontWeight: 700, marginTop: "2px" },
+      reviewSection: { background: "#fce4ec", borderRadius: "16px", padding: "14px 18px", marginBottom: "20px" },
+      reviewTitle: { fontSize: "0.9rem", fontWeight: 700, color: "#c62828", margin: "0 0 8px" },
+      reviewLetters: { display: "flex", gap: "10px", flexWrap: "wrap" },
+      reviewLetter: { fontFamily: "'Fredoka', sans-serif", fontSize: "1.6rem", fontWeight: 700, color: "#c62828", background: "rgba(255,255,255,0.7)", padding: "4px 14px", borderRadius: "12px" },
+      resultBtns: { display: "flex", gap: "10px", marginBottom: "20px" },
+      settingsBtn: { flex: 1, padding: "14px", borderRadius: "16px", border: "2px solid #e0e0e0", background: "white", fontFamily: "'Fredoka', sans-serif", fontSize: "1rem", fontWeight: 600, cursor: "pointer", color: "#546e7a", transition: "all 0.2s ease" },
+      historyGrid: { display: "flex", flexWrap: "wrap", gap: "6px", justifyContent: "center" },
+      historyItem: { display: "flex", alignItems: "center", gap: "4px", padding: "4px 10px", borderRadius: "10px", border: "2px solid" },
+      historyLetter: { fontFamily: "'Fredoka', sans-serif", fontSize: "1rem", fontWeight: 700 },
+      historyIcon: { fontSize: "0.7rem" },
+    };
+
+    ReactDOM.render(<LetterFlitser />, document.getElementById("root"));
+  </script>
+</body>
+</html>
